@@ -1,5 +1,12 @@
 # ProofStack
 
+> **[▶ Open ProofStack demo](https://harshith29122004-lgtm.github.io/portfolio/demos/proofstack.html)** · [Engineering case studies](https://harshith29122004-lgtm.github.io/portfolio/#work) · [Automated checks](https://github.com/harshith29122004-lgtm/proofstack/actions)
+>
+> Load synthetic documents, search and export evidence. Hosted browser companion supports local plain-text search; full original app runs locally.
+
+[![Actual browser capture of ProofStack](https://raw.githubusercontent.com/harshith29122004-lgtm/portfolio/main/assets/screenshots/proofstack.webp)](https://harshith29122004-lgtm.github.io/portfolio/demos/proofstack.html)
+
+
 Evidence-first, local-first document workspace for traceable research and decisions.
 
 ProofStack ingests common office documents, indexes their text into evidence chunks, and retrieves relevant passages with source references. It is designed to help people inspect *why* a result was returned—not to pretend that text similarity proves a claim.
