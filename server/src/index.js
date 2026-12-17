@@ -20,6 +20,9 @@ const MAX_EXTRACTED_CHARACTERS = 5_000_000;
 const MAX_WORKSPACE_BACKUP_BYTES = 50 * 1024 * 1024;
 const MAX_WORKSPACE_DOCUMENTS = 1000;
 const MAX_WORKSPACE_CHUNKS = 100_000;
+const MAX_WORKSPACE_REPORTS = 100;
+
+class WorkspaceCapacityError extends Error {}
 const ALLOWED_EXTENSIONS = new Set([
   '.pdf', '.docx', '.xlsx', '.xls', '.csv', '.txt', '.md', '.json', '.log',
 ]);
@@ -288,16 +291,25 @@ app.post('/api/documents', upload.array('files', 5), async (req, res) => {
       stagedChunks.push(...chunks);
     }
 
-    await updateWorkspace((current) => ({
-      documents: [...current.documents, ...stagedDocuments],
-      chunks: [...current.chunks, ...stagedChunks],
-    }));
+    await updateWorkspace((current) => {
+      if (current.documents.length + stagedDocuments.length > MAX_WORKSPACE_DOCUMENTS ||
+          current.chunks.length + stagedChunks.length > MAX_WORKSPACE_CHUNKS) {
+        throw new WorkspaceCapacityError('Workspace capacity reached. Remove documents before uploading more.');
+      }
+      return {
+        documents: [...current.documents, ...stagedDocuments],
+        chunks: [...current.chunks, ...stagedChunks],
+      };
+    });
 
     res.status(201).json({
       documents: stagedDocuments,
       totalChunks: stagedDocuments.reduce((total, document) => total + document.chunkCount, 0),
     });
   } catch (error) {
+    if (error instanceof WorkspaceCapacityError) {
+      return res.status(409).json({ error: error.message });
+    }
     console.error('Document ingestion failed:', error.message);
     res.status(422).json({ error: 'Could not process the uploaded file. Check that it is a valid, supported document.' });
   }
@@ -378,7 +390,7 @@ app.post('/api/reports', async (req, res) => {
   if (question.length < 4 || question.length > 1000) {
     return res.status(400).json({ error: 'Question must be between 4 and 1,000 characters.' });
   }
-  if (db.reports.length >= 100) {
+  if (db.reports.length >= MAX_WORKSPACE_REPORTS) {
     return res.status(409).json({ error: 'This workspace has reached its limit of 100 saved reports. Delete an older report to continue.' });
   }
   const documentId = req.body?.documentId ? String(req.body.documentId).trim() : null;
@@ -393,13 +405,21 @@ app.post('/api/reports', async (req, res) => {
     ...result,
   };
   try {
-    await updateWorkspace((current) => ({ reports: [report, ...(current.reports || [])] }));
+    await updateWorkspace((current) => {
+      if (current.reports.length >= MAX_WORKSPACE_REPORTS) {
+        throw new WorkspaceCapacityError('This workspace has reached its limit of 100 saved reports. Delete an older report to continue.');
+      }
+      return { reports: [report, ...current.reports] };
+    });
     return res.status(201).json({
       id: report.id, title: report.title, question: report.question,
       createdAt: report.createdAt, sourceCount: report.sources.length,
       coverage: report.coverage, scope: report.scope.documentName,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof WorkspaceCapacityError) {
+      return res.status(409).json({ error: error.message });
+    }
     return res.status(500).json({ error: 'Could not save the evidence report.' });
   }
 });
@@ -443,7 +463,7 @@ function validateWorkspaceBackup(backup) {
   if (!Array.isArray(backup.documents) || !Array.isArray(backup.chunks) || !Array.isArray(backup.reports)) {
     return 'Workspace backup must contain documents, chunks and reports arrays.';
   }
-  if (backup.documents.length > MAX_WORKSPACE_DOCUMENTS || backup.chunks.length > MAX_WORKSPACE_CHUNKS || backup.reports.length > 100) {
+  if (backup.documents.length > MAX_WORKSPACE_DOCUMENTS || backup.chunks.length > MAX_WORKSPACE_CHUNKS || backup.reports.length > MAX_WORKSPACE_REPORTS) {
     return 'Workspace backup exceeds the supported document, evidence or report count.';
   }
 

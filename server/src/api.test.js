@@ -351,6 +351,36 @@ test('API validates uploads, indexes evidence, and exposes workspace endpoints',
     assert.equal(restored.reports, 2);
     assert.equal((await fetch(`${baseUrl}/api/reports`).then((response) => response.json())).length, 2);
 
+    // Only one concurrent write may claim the last available slot.
+    const nearlyFull = {
+      ...backup,
+      documents: Array.from({ length: 999 }, (_, i) => ({
+        ...backup.documents[0], id: 'capacity-doc-' + i, chunkCount: 0,
+      })),
+      chunks: [],
+      reports: Array.from({ length: 99 }, (_, i) => ({
+        ...backup.reports[0], id: 'capacity-report-' + i,
+      })),
+    };
+    const capacityForm = new FormData();
+    capacityForm.append('file', new Blob([JSON.stringify(nearlyFull)]), 'capacity.json');
+    assert.equal((await fetch(`${baseUrl}/api/workspace/import`, { method: 'POST', body: capacityForm })).status, 200);
+    const uploadAtCapacity = (name) => {
+      const form = new FormData();
+      form.append('files', new Blob(['capacity test']), name);
+      return fetch(`${baseUrl}/api/documents`, { method: 'POST', body: form });
+    };
+    const lastDocumentResults = await Promise.all([uploadAtCapacity('one.txt'), uploadAtCapacity('two.txt')]);
+    assert.deepEqual(lastDocumentResults.map(r => r.status).sort(), [201, 409]);
+    const saveReport = () => fetch(`${baseUrl}/api/reports`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'capacity test' }),
+    });
+    const lastReportResults = await Promise.all([saveReport(), saveReport()]);
+    assert.deepEqual(lastReportResults.map(r => r.status).sort(), [201, 409]);
+    assert.equal((await fetch(`${baseUrl}/api/documents`).then(r => r.json())).length, 1000);
+    assert.equal((await fetch(`${baseUrl}/api/reports`).then(r => r.json())).length, 100);
+
   } catch (error) {
     if (stderr) error.message += `\nAPI stderr: ${stderr}`;
     throw error;
